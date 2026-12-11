@@ -29,11 +29,42 @@ enum { NONE, CLIENT, WORKER };
 static int kind[FD_SETSIZE];            /* what each descriptor is */
 static int running[FD_SETSIZE];         /* worker fd -> id of the job it runs, 0 = idle */
 
+static void write_all(int fd, const char *buf, size_t len) {
+    size_t off = 0;
+    while (off < len) {
+        ssize_t n = write(fd, buf + off, len - off);
+        if (n <= 0) break;
+        off += (size_t)n;
+    }
+}
+
+static void write_int(int fd, int val) {
+    char digits[32];
+    int i = 0;
+    if (val == 0) {
+        write_all(fd, "0", 1);
+        return;
+    }
+    if (val < 0) {
+        write_all(fd, "-", 1);
+        val = -val;
+    }
+    while (val > 0 && i < (int)sizeof(digits)) {
+        digits[i++] = (char)('0' + (val % 10));
+        val /= 10;
+    }
+    while (i > 0) {
+        i--;
+        write_all(fd, &digits[i], 1);
+    }
+}
+
 /* tell the submitting client the new state of its job */
 static void notify(int id) {
     struct job *j = &jobs[id];
     if (j->client == -1) return;
-    dprintf(j->client, "%s\n", state_name[j->state]);
+    write_all(j->client, state_name[j->state], strlen(state_name[j->state]));
+    write_all(j->client, "\n", 1);
     if (j->state == DONE || j->state == CANCELLED) j->client = -1;
 }
 
@@ -50,7 +81,13 @@ static void dispatch(void) {
 
         running[w] = best;
         jobs[best].state = PROCESSING;
-        dprintf(w, "job %d %s\n", best, jobs[best].msg);
+
+        write_all(w, "job ", 4);
+        write_int(w, best);
+        write_all(w, " ", 1);
+        write_all(w, jobs[best].msg, strlen(jobs[best].msg));
+        write_all(w, "\n", 1);
+
         printf("server: job %d (prio %d) -> worker %d\n", best, jobs[best].prio, w);
         notify(best);
     }
@@ -86,31 +123,40 @@ static void handle(int fd) {
         char msg[200];
         if (sscanf(line, "submit %d %199[^\n]", &prio, msg) != 2 ||
             prio < 1 || prio > 10 || njobs == MAX_JOBS) {
-            dprintf(fd, "error bad submit\n");
+            write_all(fd, "error bad submit\n", 17);
             return;
         }
         int id = ++njobs;
         jobs[id].prio = prio;
         jobs[id].state = QUEUED;
         jobs[id].client = fd;
-        snprintf(jobs[id].msg, sizeof jobs[id].msg, "%s", msg);
+        strncpy(jobs[id].msg, msg, sizeof(jobs[id].msg) - 1);
+        jobs[id].msg[sizeof(jobs[id].msg) - 1] = '\0';
+
         printf("server: job %d queued (prio %d): %s\n", id, prio, msg);
-        dprintf(fd, "id %d\n", id);
-        notify(id);                                 /* -> Queued */
+
+        write_all(fd, "id", 2);
+        write_int(fd, id);
+        write_all(fd, "\n", 1);
+
+        notify(id);
 
     } else if (strcmp(cmd, "status") == 0 || strcmp(cmd, "cancel") == 0) {
         int id;
         if (sscanf(line, "%*s %d", &id) != 1 || id < 1 || id > njobs) {
-            dprintf(fd, "error no such job\n");
+            write_all(fd, "error no such job\n", 18);
         } else if (cmd[0] == 's') {                 /* status */
-            dprintf(fd, "%s\n", state_name[jobs[id].state]);
+            write_all(fd, state_name[jobs[id].state], strlen(state_name[jobs[id].state]));
+            write_all(fd, "\n", 1);
         } else if (jobs[id].state == QUEUED) {      /* cancel */
             jobs[id].state = CANCELLED;
-            notify(id);                             /* tell the submitter too */
-            dprintf(fd, "Cancelled\n");
+            notify(id);
+            write_all(fd, "Cancelled\n", 10);
             printf("server: job %d cancelled\n", id);
         } else {
-            dprintf(fd, "error job is %s, cannot cancel\n", state_name[jobs[id].state]);
+            write_all(fd, "error job is ", 13);
+            write_all(fd, state_name[jobs[id].state], strlen(state_name[jobs[id].state]));
+            write_all(fd, ", cannot cancel\n", 16);
         }
 
     } else if (strcmp(cmd, "done") == 0) {          /* worker finished its job */
@@ -123,7 +169,7 @@ static void handle(int fd) {
         }
 
     } else {
-        dprintf(fd, "error unknown command\n");
+        write_all(fd, "error unknown command\n", 22);
     }
 }
 
