@@ -33,18 +33,47 @@ int main(int argc, char *argv[]) {
         usage(argv[0]);
     }
 
-    int c = client_connect(argv[1], 5001);      /* dial the number */
-    write(c, line, strlen(line));               /* one line = one request */
+    char acc[1024];
+    acc[0] = '\0';
+    size_t acc_len = 0;
+    char buf[256];
+    int done = 0;
 
-    char reply[100];
-    while (read_line(c, reply, sizeof reply) > 0) {
-        printf("client: %s\n", reply);
-        /* status and cancel get one answer; submit keeps listening until the end */
-        if (strcmp(cmd, "submit") != 0 ||
-            strcmp(reply, "Done") == 0 ||
-            strcmp(reply, "Cancelled") == 0 ||
-            strncmp(reply, "error", 5) == 0)
-            break;
+    while (!done) {
+        ssize_t n = read(c, buf, sizeof(buf) - 1);
+        if (n <= 0) break;
+        buf[n] = '\0';
+
+        if (acc_len + (size_t)n >= sizeof(acc)) {
+            acc_len = 0;
+            acc[0] = '\0';
+        }
+        memcpy(acc + acc_len, buf, (size_t)n + 1);
+        acc_len += (size_t)n;
+
+        char *nl;
+        while ((nl = strchr(acc, '\n')) != NULL) {
+            *nl = '\0';
+            if (strncmp(acc, "out ", 4) == 0)
+                printf("%s\n", acc + 4);           /* output of the command */
+            else
+                printf("client: %s\n", acc);
+
+            int should_stop =
+                (strcmp(cmd, "submit") != 0) ||
+                (strcmp(acc, "Done") == 0) ||
+                (strcmp(acc, "Cancelled") == 0) ||
+                (strncmp(acc, "error", 5) == 0);
+
+            size_t rem_len = strlen(nl + 1);
+            memmove(acc, nl + 1, rem_len + 1);
+            acc_len = rem_len;
+
+            if (should_stop) {
+                done = 1;
+                break;
+            }
+        }
     }
 
     close(c);                                   /* hang up */
