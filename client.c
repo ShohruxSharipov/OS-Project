@@ -92,7 +92,10 @@ int main(int argc, char *argv[]) {
         char *nl;
         while ((nl = strchr(acc, '\n')) != NULL) {
             *nl = '\0';
-            printf("client: %s\n", acc);
+            if (strncmp(acc, "out ", 4) == 0)
+                printf("%s\n", acc + 4);           /* output of the command */
+            else
+                printf("client: %s\n", acc);
 
             int should_stop =
                 (strcmp(cmd, "submit") != 0) ||
@@ -114,4 +117,3 @@ int main(int argc, char *argv[]) {
     close(c);
     return 0;
 }
-
