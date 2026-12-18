@@ -15,18 +15,10 @@ static void usage(const char *prog) {
     exit(1);
 }
 
-static void write_all(int fd, const char *buf, size_t len) {
-    size_t off = 0;
-    while (off < len) {
-        ssize_t n = write(fd, buf + off, len - off);
-        if (n <= 0) break;
-        off += (size_t)n;
-    }
-}
-
 int main(int argc, char *argv[]) {
     if (argc < 4) usage(argv[0]);
     const char *cmd = argv[2];
+    char line[400];
 
     if (strcmp(cmd, "submit") == 0 && argc == 5) {
         int priority = atoi(argv[3]);
@@ -34,41 +26,11 @@ int main(int argc, char *argv[]) {
             printf("priority must be between 1 and 10\n");
             return 1;
         }
-    } else if (!((strcmp(cmd, "status") == 0 || strcmp(cmd, "cancel") == 0) && argc == 4)) {
-        usage(argv[0]);
-    }
-
-    int c = client_connect(argv[1], 5001);
-
-    if (strcmp(cmd, "submit") == 0) {
-        size_t mlen = strlen(argv[4]);
-        if (mlen > 199) mlen = 199;
-        write_all(c, "submit ", 7);
-        write_all(c, argv[3], strlen(argv[3]));
-        write_all(c, " ", 1);
-        write_all(c, argv[4], mlen);
-        write_all(c, "\n", 1);
+        snprintf(line, sizeof line, "submit %d %.199s\n", priority, argv[4]);
+    } else if ((strcmp(cmd, "status") == 0 || strcmp(cmd, "cancel") == 0) && argc == 4) {
+        snprintf(line, sizeof line, "%s %d\n", cmd, atoi(argv[3]));
     } else {
-        int id = atoi(argv[3]);
-        char digits[32];
-        int i = 0;
-        write_all(c, cmd, strlen(cmd));
-        write_all(c, " ", 1);
-        if (id == 0) {
-            write_all(c, "0", 1);
-        } else {
-            int tmp = id < 0 ? -id : id;
-            if (id < 0) write_all(c, "-", 1);
-            while (tmp > 0 && i < (int)sizeof(digits)) {
-                digits[i++] = (char)('0' + (tmp % 10));
-                tmp /= 10;
-            }
-            while (i > 0) {
-                i--;
-                write_all(c, &digits[i], 1);
-            }
-        }
-        write_all(c, "\n", 1);
+        usage(argv[0]);
     }
 
     char acc[1024];
@@ -114,6 +76,6 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    close(c);
+    close(c);                                   /* hang up */
     return 0;
 }
