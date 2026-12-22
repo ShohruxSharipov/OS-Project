@@ -159,6 +159,13 @@ static void handle(int fd) {
             write_all(fd, ", cannot cancel\n", 16);
         }
 
+    } else if (strcmp(cmd, "out") == 0) {           /* one line of command output */
+        int id = running[fd];
+        if (kind[fd] == WORKER && id != 0 && jobs[id].client != -1) {
+            write_all(jobs[id].client, line, strlen(line));     /* pass it to the client */
+            write_all(jobs[id].client, "\n", 1);
+        }
+
     } else if (strcmp(cmd, "done") == 0) {          /* worker finished its job */
         int id;
         if (kind[fd] == WORKER && sscanf(line, "done %d", &id) == 1 && id == running[fd]) {
