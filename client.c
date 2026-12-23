@@ -1,7 +1,8 @@
 /* client.c — talks to the server.
-   ./client <host> submit <priority 1-10> <message>   sends a job, then prints every status change
-   ./client <host> status <id>                        asks for the current status of a job
-   ./client <host> cancel <id>                        cancels a job that is still Queued */
+   ./client <host> <port> submit <command> <number>   sends a job, then prints every status change
+   ./client <host> <port> status <id>                 asks for the current status of a job
+   ./client <host> <port> cancel <id>                 cancels a job that is still Queued
+   The server has no timeouts: <number> is sent as the job priority (values above 10 count as 10). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,9 +10,9 @@
 #include "net.h"
 
 static void usage(const char *prog) {
-    printf("usage: %s <host> submit <priority 1-10> <message>\n", prog);
-    printf("       %s <host> status <id>\n", prog);
-    printf("       %s <host> cancel <id>\n", prog);
+    printf("usage: %s <host> <port> submit <command> <number>\n", prog);
+    printf("       %s <host> <port> status <id>\n", prog);
+    printf("       %s <host> <port> cancel <id>\n", prog);
     exit(1);
 }
 
@@ -25,31 +26,35 @@ static void write_all(int fd, const char *buf, size_t len) {
 }
 
 int main(int argc, char *argv[]) {
-    if (argc < 4) usage(argv[0]);
-    const char *cmd = argv[2];
+    if (argc < 5) usage(argv[0]);
+    int port = atoi(argv[2]);
+    if (port < 1 || port > 65535) usage(argv[0]);
+    const char *cmd = argv[3];
+    const char *priority_str = "";
 
-    if (strcmp(cmd, "submit") == 0 && argc == 5) {
-        int priority = atoi(argv[3]);
-        if (priority < 1 || priority > 10) {
-            printf("priority must be between 1 and 10\n");
+    if (strcmp(cmd, "submit") == 0 && argc == 6) {
+        int number = atoi(argv[5]);
+        if (number < 1) {
+            printf("number must be positive\n");
             return 1;
         }
-    } else if (!((strcmp(cmd, "status") == 0 || strcmp(cmd, "cancel") == 0) && argc == 4)) {
+        priority_str = number > 10 ? "10" : argv[5];
+    } else if (!((strcmp(cmd, "status") == 0 || strcmp(cmd, "cancel") == 0) && argc == 5)) {
         usage(argv[0]);
     }
 
-    int c = client_connect(argv[1], 5001);
+    int c = client_connect(argv[1], port);
 
     if (strcmp(cmd, "submit") == 0) {
         size_t mlen = strlen(argv[4]);
         if (mlen > 199) mlen = 199;
         write_all(c, "submit ", 7);
-        write_all(c, argv[3], strlen(argv[3]));
+        write_all(c, priority_str, strlen(priority_str));
         write_all(c, " ", 1);
         write_all(c, argv[4], mlen);
         write_all(c, "\n", 1);
     } else {
-        int id = atoi(argv[3]);
+        int id = atoi(argv[4]);
         char digits[32];
         int i = 0;
         write_all(c, cmd, strlen(cmd));

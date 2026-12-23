@@ -1,6 +1,8 @@
 /* worker.c — receives a command from the server, runs it, sends the output back.
-   Usage: ./worker <host>        e.g.  ./worker localhost */
+   Usage: ./worker <host> <port> <K>   e.g.  ./worker 127.0.0.1 5000 1
+   K processes are started, so up to K jobs run at the same time. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -41,13 +43,10 @@ static void run_command(int server, const char *cmd) {
     waitpid(pid, NULL, 0);
 }
 
-int main(int argc, char *argv[]) {
-    if (argc != 2) { printf("usage: %s <host>\n", argv[0]); return 1; }
-
-    setvbuf(stdout, NULL, _IOLBF, 0);
-    int c = client_connect(argv[1], 5001);
+/* one worker: its own connection to the server, one job at a time */
+static void work(const char *host, int port) {
+    int c = client_connect(host, port);
     send_str(c, "worker\n");                    /* introduce myself */
-    printf("worker: waiting for jobs\n");
 
     char line[400];
     while (read_line(c, line, sizeof line) > 0) {   /* 0 = server closed */
@@ -64,5 +63,27 @@ int main(int argc, char *argv[]) {
 
     printf("worker: server closed the connection\n");
     close(c);
+}
+
+int main(int argc, char *argv[]) {
+    int port = argc == 4 ? atoi(argv[2]) : 0;
+    int k = argc == 4 ? atoi(argv[3]) : 0;
+    if (port < 1 || port > 65535 || k < 1) {
+        printf("usage: %s <host> <port> <K>\n", argv[0]);
+        return 1;
+    }
+
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    printf("worker: waiting for jobs\n");
+
+    for (int i = 0; i < k; i++) {
+        if (fork() == 0) {                      /* child: one of the K workers */
+            work(argv[1], port);
+            return 0;
+        }
+    }
+
+    for (int i = 0; i < k; i++)                 /* parent: wait for all K */
+        wait(NULL);
     return 0;
 }

@@ -2,9 +2,10 @@
 // Created by bekzod on 08/12/26.
 //
 /* server.c — takes jobs from clients and hands the most urgent one to a free worker.
-   Port 5001. One process; select() watches everybody, so nobody blocks anybody.
+   Usage: ./server <port>. One process; select() watches everybody, so nobody blocks anybody.
    Priority 10 = most urgent, 1 = least. Same priority: first come, first served. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <signal.h>
@@ -180,12 +181,15 @@ static void handle(int fd) {
     }
 }
 
-int main(void) {
+int main(int argc, char *argv[]) {
+    int port = argc == 2 ? atoi(argv[1]) : 0;
+    if (port < 1 || port > 65535) { printf("usage: %s <port>\n", argv[0]); return 1; }
+
     signal(SIGPIPE, SIG_IGN);                       /* a vanished client must not kill us */
     setvbuf(stdout, NULL, _IOLBF, 0);               /* flush every line, so logs are live */
-    int L = server_listen(5001);
+    int L = server_listen(port);
     int maxfd = L;
-    printf("server: waiting on port 5001\n");
+    printf("server: waiting on port %d\n", port);
 
     while (1) {
         fd_set rd;
